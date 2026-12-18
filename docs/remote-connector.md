@@ -101,6 +101,12 @@ Set a billing budget alert: Google's free tier rules can change, and the public 
 ## 3. Add it to Claude
 In claude.ai: **Settings → Connectors → Add custom connector**. Enter your connector URL (`https://…workers.dev/mcp`, or `https://<your server>/mcp`), click **Connect**, and type your `CONNECTOR_PASSWORD` on the page that opens. The connector now appears in your connectors list on web, desktop and mobile.
 
+Or use a link that opens the same dialog with the name and URL filled in. For Cloudflare, replace `YOUR-SUBDOMAIN` with yours and open it in a browser where you're signed in to Claude:
+```text
+https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Apple%20Calendar&connectorUrl=https%3A%2F%2Fapple-calendar-mcp.YOUR-SUBDOMAIN.workers.dev%2Fmcp
+```
+For your own server, put its address after `connectorUrl=`, with `:` written as `%3A` and `/` as `%2F`. The link only fills in the form: you still confirm it and type your `CONNECTOR_PASSWORD`. It contains no password, but it connects to your calendar, so it's for you, not for sharing.
+
 ## Security notes
 - Claude gets in only through OAuth. Registration accepts only Claude's own redirect URIs. `http://localhost` (for the MCP Inspector) is allowed only when `PUBLIC_URL` is itself localhost, or with `OAUTH_ALLOW_LOCALHOST=1`.
 - The login page names the site the sign-in will return to, compares the password in constant time, and locks out after repeated failures (5 per IP, 20 overall, per 15 minutes). The server refuses to start with the example password from `.env.example`.
