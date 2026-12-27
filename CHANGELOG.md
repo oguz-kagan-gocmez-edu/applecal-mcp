@@ -14,7 +14,7 @@ Notable changes in each release. Versions follow [semantic versioning](https://s
 
 ## 0.5.0 — 2026-12-06
 
-- **Renamed to `applecal-mcp`** everywhere: the PyPI package, the command, the Claude Code plugin, the desktop extension, the MCP Registry entry and the repository (#26, #27). `apple-calendar-mcp` still works as a second command name. The plugin needs to be reinstalled once; see [Renamed in 0.5.0](README.md#renamed-in-050).
+- **Renamed to `applecal-mcp`** everywhere: the PyPI package, the command, the Claude Code plugin, the desktop extension, the MCP Registry entry and the repository (#26, #27). `apple-calendar-mcp` still works as a second command name. The plugin needs to be reinstalled once; see [Renamed in 0.5.0](docs/setup.md#renamed-in-050).
 - Unchanged: the helper app `Apple Calendar MCP.app` and its calendar permission, and the Cloudflare Worker's address.
 
 ## 0.4.2 — 2026-12-03

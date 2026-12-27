@@ -4,7 +4,7 @@ It implements only the selectors ``eventkit_store`` uses, with the same names
 and argument conventions as PyObjC (trailing underscores, error out-params
 returned as tuples). This lets the EventKit backend's *mapping logic* run on
 Linux CI. It does not prove EventKit itself behaves this way; the manual
-macOS checklist in the README covers that.
+macOS checklist in CONTRIBUTING.md covers that.
 """
 
 from __future__ import annotations
