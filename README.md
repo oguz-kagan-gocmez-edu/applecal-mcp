@@ -9,8 +9,6 @@ A [Model Context Protocol](https://modelcontextprotocol.io) server that lets Cla
 
 It talks to macOS through Apple's **EventKit** framework. That is the same database Calendar.app uses, so every account synced on your Mac (iCloud, Google, Exchange, your university's Outlook) shows up through one interface. Nothing leaves your machine except what Claude reads in the conversation.
 
-In Claude Desktop it installs with one click as an [extension](#claude-desktop-extension-one-click). It can also run as a **remote connector** for claude.ai on the web and on your phone: your own small server that talks to iCloud over CalDAV and signs Claude in with OAuth. See [Remote connector](#remote-connector-claudeai-web-and-mobile).
-
 <!-- mcp-name: io.github.oguz-kagan-gocmez-edu/applecal-mcp -->
 
 ```text
@@ -24,242 +22,49 @@ Claude: ▸ agenda
         12:30–16:00. The 16:00 design review is still waiting for your reply.
 ```
 
-## Features
+## Install
 
-| Tool | What it does | Kind |
-|---|---|---|
-| `get_time_context` | Current local date, time and time zone, so "next Friday" resolves correctly | read |
-| `list_calendars` | Calendars with account, colour and whether they're writable | read |
-| `list_events` | Events in a range, with recurring events expanded into occurrences | read |
-| `search_events` | Case-insensitive search across title, location and notes; all terms must match | read |
-| `get_event` | Full details, including attendees and repeat rule | read |
-| `agenda` | A day (or up to 14) in one call: what's on now and next, all-day items, busy minutes, free gaps left, overlaps and unanswered invitations | read |
-| `find_conflicts` | Double bookings: pairs of events that overlap and both take the time | read |
-| `calendar_stats` | Where the time goes in a range: busy time per day and weekday, in and out of working hours, per calendar, and the titles that take the most time | read |
-| `find_duplicates` | Events that look like copies of each other (same title, start and end), across calendars; copied repeating series come back as one group | read |
-| `export_ics` | A date range as iCalendar (.ics) text, to share or move to another app; repeating events come out as one event per occurrence | read |
-| `import_ics` | Add the events from .ics text, skipping ones already in the calendar; the whole import is one undoable change, and anything it can't represent exactly is listed with the reason. `dry_run` previews it first. Outlook and Teams files work too: Windows time-zone names are mapped to real zones, and Teams, Zoom, Meet and Webex join links become the event's URL | write |
-| `find_free_slots` | Gaps of at least *N* minutes within working hours, with an optional buffer around other events, skipping weekends if you want | read |
-| `create_event` | Timed or all-day events, with alarms, URL and repeat rules | write |
-| `update_event` | Partial edits. Recurring events take `span`: `this`, `future` or `all` | write |
-| `delete_event` | Delete one occurrence, this and later ones, or the whole series | destructive |
-| `apply_changes` | Up to 25 creates, updates and deletes in one go, all-or-nothing: everything is checked first, and a failure part-way rolls back the rest. `dry_run` shows the result without changing anything | destructive |
-| `undo_change` | Undo the latest change (or one picked from `list_changes`), including a whole batch | destructive |
-| `list_changes` | Recent changes made through the server, and whether each can be undone | read |
-| `respond_to_invitation` | Accept, decline or tentatively accept an invitation, for the whole series or one occurrence (iCloud/CalDAV backend only) | write |
-| `list_reminder_lists` | Your Apple Reminders lists (macOS only) | read |
-| `list_reminders` | Open, completed or all reminders, soonest due first, with `overdue` marked; filter by list, due date or words | read |
-| `create_reminder` | Add a reminder with an optional due date or date and time, notes and priority | write |
-| `update_reminder` | Change title, notes, due date, priority or list; mark done or not done | write |
-| `complete_reminder` | Tick a reminder off (or back on) | write |
-| `delete_reminder` | Delete a reminder | destructive |
+| Where you use Claude | What to do |
+|---|---|
+| **Claude Desktop** (Mac) | Download the `.mcpb` file from the [latest release](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/releases/latest), double-click it and click **Install** |
+| **Claude Code** | `/plugin install applecal-mcp --marketplace oguz-kagan-gocmez-edu/applecal-mcp` |
+| **Another MCP client** | Run it from PyPI, as below |
+| **claude.ai, iPhone, iPad, Android** | Host your own [remote connector](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/remote-connector.md), free on Cloudflare Workers (iCloud calendars only) |
 
-Other parts of the design:
-
-- **Free/busy that matches reality.** Free time, busy minutes and conflicts ignore all-day events, events marked *free*, canceled events and invitations you declined. Invitations you haven't answered still count as busy, and `agenda` lists them separately.
-- **Tool annotations.** Each tool is marked read-only or destructive, so clients can ask you before they change anything.
-- **Read-only mode.** `--read-only` (or `APPLE_CALENDAR_READ_ONLY=1`, or the switch in the extension's settings) runs the server without the write tools at all.
-- **Preview first.** `apply_changes` and `import_ics` take `dry_run`: the same checks as the real call (including read-only and unknown calendars), and the events as they would look, without writing anything. Claude is told to show the preview before larger changes.
-- **Answer invitations.** On the iCloud (CalDAV) backend and the remote connector, `respond_to_invitation` sets your reply and iCloud tells the organizer. It needs the sign-in name to be the email address the invitation was sent to. EventKit gives apps no way to reply, so on the Mac backend the tool is not offered; answer in the Calendar app there. Replies are not in the undo log, because the organizer has already been told.
-- **Reminders, on the Mac.** The reminder tools use Apple Reminders through EventKit, with their own macOS permission that is asked for only the first time a reminder tool is used. A due time also sets an alert then, as the Reminders app does. iCloud doesn't serve reminders over CalDAV any more, so the CalDAV backend and the remote connector don't offer these tools. Reminder changes are not in the undo log. `--no-reminders` (or `APPLE_CALENDAR_NO_REMINDERS=1`) leaves the tools out, and the per-calendar access options apply to reminder lists by id or title too.
-- **Undo that won't clobber anything.** Every write is logged with the event before and after. Undo restores it exactly, or refuses: if the event was edited again since, or if the change can't be reversed exactly (edits to several occurrences of a repeating event, a deleted occurrence, a deleted invitation whose invites can't be resent). The log keeps the last 50 changes, in memory on your Mac.
-- **Per-calendar access.** Mark calendars read-only, or hide them from Claude entirely. See [Choosing which calendars Claude can touch](#choosing-which-calendars-claude-can-touch).
-- **Prompt-injection hygiene.** The server tells the model that event text is untrusted data. Anyone who sends you an invite controls that text.
-- **Typed output.** Every tool returns JSON with a published output schema, generated from pydantic models.
-
-## How it works
-
-```mermaid
-flowchart LR
-    C[Claude Desktop / Claude Code] -- "JSON-RPC over stdio" --> S
-    subgraph S [applecal-mcp]
-        direction TB
-        T["server.py<br/>MCP tools + schemas"] --> V["service.py<br/>validation, defaults,<br/>search, free slots"]
-        V --> P{{"CalendarStore<br/>(Protocol)"}}
-        P --> EK["eventkit_store.py<br/>PyObjC → EventKit"]
-        P --> CD["caldav_store.py<br/>CalDAV → iCloud"]
-        P --> M["memory_store.py<br/>in-memory (tests, demo)"]
-    end
-    EK --> DB[(macOS Calendar database<br/>iCloud · Google · Exchange)]
-    W[claude.ai web / mobile] -- "HTTPS + OAuth<br/>remote.py" --> S
-    CD --> IC[(iCloud CalDAV)]
-```
-
-- **`server.py`** declares the tools. The function signatures and pydantic `Field` descriptions become the JSON Schema Claude sees. The file contains no logic.
-- **`service.py`** turns loose model input into precise requests. It parses ISO 8601, fills defaults (a 1-hour duration, all-day ranges, search windows), keeps the duration when only the start time moves, and builds search and free-slot finding on top of plain CRUD.
-- **`CalendarStore`** is a six-method protocol with three backends. EventKit is the local one. CalDAV powers the remote connector. The in-memory backend reproduces the recurrence semantics both of them follow, so the service and MCP layers are tested on Linux CI.
-- **`remote.py`** serves the same tools over streamable HTTP, behind a single-owner OAuth authorization server (dynamic client registration, PKCE, rotating refresh tokens, hashed storage).
-- **`scheduling.py`** finds free slots with interval arithmetic: sort, merge the busy intervals, then sweep each day with two pointers. That is O(n log n + d) for n events over d days.
-
-### Design decisions worth knowing
-
-- **Occurrence ids.** EventKit gives every occurrence of a recurring event the same `eventIdentifier`. Ids here are `"<eventIdentifier>|<original start>"`, built from EventKit's `occurrenceDate`. Each id therefore points at exactly one occurrence, even after that occurrence has been moved.
-- **`span = all`.** EventKit only has *this* and *future* spans. *All* is implemented as *future* applied to the first occurrence. The target occurrence's time change is converted into the same shift for the whole series.
-- **Exclusive ends.** For an all-day event on 3 Nov, `end` is `2026-11-04T00:00`, the same convention as iCalendar `DTEND`. EventKit internally reports `23:59:59` on the last day, so the backend normalises in both directions. On input, an all-day `end` is the *inclusive* last date, because that is how people say it ("5th to 7th").
-- **Concurrency.** The MCP SDK runs sync tools on worker threads. All EventKit calls go through one lock, and each call runs inside an Objective-C autorelease pool.
-
-## Requirements
-
-- macOS 13 or later (macOS 14+ uses the newer full-access permission API)
-- Claude Desktop, Claude Code, or another MCP client
-- For the Claude Desktop extension, nothing else: Claude Desktop brings uv and Python. For the other setups, Python 3.11+ and [uv](https://docs.astral.sh/uv/)
-
-## Claude Desktop extension (one click)
-
-The easiest way to use it in **Claude Desktop**: no terminal, no config file.
-
-1. Download `applecal-mcp-<version>.mcpb` from the [latest release](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/releases/latest).
-2. Double-click it (or drag it onto Claude Desktop's **Settings → Extensions**) and click **Install**.
-3. Ask Claude something like *"what's on my calendar this week?"*. macOS asks once for access to **"Apple Calendar MCP"**: choose **Allow Full Access** for Calendar and, if you use them, Reminders.
-
-The extension's settings page has the same options as the command line: read-only mode, read-only, hidden or only-these calendars, and leaving out Reminders. Claude Desktop installs the server from PyPI with uv. On first start the extension writes the helper app to `~/Applications/Apple Calendar MCP.app` (see [macOS permissions](#macos-permissions-read-this-if-nothing-works)), and it updates the helper only when a new version changes it.
-
-## Claude plugin
-
-The quickest way to use it in **Claude Code** (and in **Cowork** sessions that run on your Mac) is the plugin. It adds the server and a short skill that teaches Claude the workflow and the one-time permission setup. Install it in Claude Code:
-
-```text
-/plugin install applecal-mcp --marketplace oguz-kagan-gocmez-edu/applecal-mcp
-```
-
-On Claude Code older than 2.1.275, add the marketplace first:
-
-```text
-/plugin marketplace add oguz-kagan-gocmez-edu/applecal-mcp
-/plugin install applecal-mcp@applecal-mcp
-```
-
-You need [uv](https://docs.astral.sh/uv/) on your `PATH`. The first start takes a little longer while uv installs the dependencies.
-
-Then do the permission setup once. Ask Claude to *"set up calendar access"* and it runs `install-app` and `doctor` for you, or run them yourself as in [Setup](#setup). The plugin runs from source, so its `install-app` compiles the helper and needs the Xcode Command Line Tools; without them, `uvx applecal-mcp install-app` installs the same helper prebuilt, and the plugin uses it. If you set up the helper app before, the plugin reuses it. See [macOS permissions](#macos-permissions-read-this-if-nothing-works) for what the helper app is.
-
-Things to ask:
-
-- *"What does my week look like, and where do I have conflicts?"*
-- *"Find two free hours before Friday for the CS350 project and book them."*
-- *"Move all my Friday meetings to Monday. Show me the result before you change anything."*
-- *"What's due today in Reminders?"*
-
-Plain chats on claude.ai, the desktop app and phones don't run local servers. For those, use the [remote connector](#remote-connector-claudeai-web-and-mobile).
-
-### What the plugin runs and sends
-
-- **What it starts.** Claude Code runs `uv run --locked --no-dev --project <plugin folder> applecal-mcp`. On the first start uv installs the exact dependency versions from `uv.lock` (`mcp`, `pydantic`, `pyobjc-framework-EventKit` and what they need) from PyPI into a `.venv` inside the plugin folder, and downloads Python 3.11+ if none is installed. After a plugin update this happens once more.
-- **What it reads and writes.** The server only talks to macOS EventKit, the database behind Calendar and Reminders on your Mac. It makes no network requests of its own, has no analytics and writes no events, reminders or logs to disk. For undo, it keeps the last 50 calendar changes, with the events before and after, in memory until the server stops. What a tool returns goes into your Claude conversation; that is the only way your events and reminders leave your Mac through the plugin, and your Claude account's privacy settings apply there. Calendars synced to iCloud, Google or Exchange keep syncing through macOS as usual.
-- **Changes to your calendars and reminders.** Only through tools marked as writing or destructive, so Claude can ask before running them:
-  - events: `create_event`, `update_event`, `delete_event`, `apply_changes` (several at once), `import_ics` and `undo_change`;
-  - reminders: `create_reminder`, `update_reminder`, `complete_reminder` and `delete_reminder`.
-
-  Start the server with `--read-only` to remove all of them, with `--no-reminders` to leave Reminders out, or [hide single calendars](#choosing-which-calendars-claude-can-touch).
-- **The helper app.** `install-app` runs only when you (or Claude, with your go-ahead) run it. It writes the ad-hoc-signed `~/Applications/Apple Calendar MCP.app` around a ~70-line C launcher: compiled with `clang` from a checkout, or prebuilt in the PyPI package. Delete that app to remove it.
-- **No accounts or credentials.** The plugin asks for no passwords or tokens. Your calendar accounts stay configured in macOS.
-- **Questions.** Open an [issue](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/issues); please leave private calendar details out of it.
-
-This section covers the plugin and the local server. The [remote connector](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/remote-connector.md#security-notes) works differently: it runs on your own server or Cloudflare account and signs in to iCloud.
-
-This is an unofficial project and isn't affiliated with Apple.
-
-## Setup
+From PyPI, with [uv](https://docs.astral.sh/uv/) installed:
 
 ```bash
-git clone https://github.com/oguz-kagan-gocmez-edu/applecal-mcp.git
-cd applecal-mcp
-uv sync
-uv run applecal-mcp install-app   # builds the helper app that holds calendar permission
-uv run applecal-mcp doctor        # asks for permission, lists your calendars
+uvx applecal-mcp install-app   # adds the helper app that holds the calendar permission
+uvx applecal-mcp doctor        # asks for access and lists your calendars
 ```
 
-`doctor` triggers a macOS prompt for **"Apple Calendar MCP"**. Choose **Allow Full Access**. You only do this once: Claude Desktop, Claude Code and Terminal all reuse that permission. From a clone, `install-app` compiles the launcher, so it needs the Xcode Command Line Tools (`xcode-select --install`). The PyPI package below doesn't.
+Then set your client to run `uvx applecal-mcp`. When macOS asks, choose **Allow Full Access**.
 
-### Without cloning (PyPI)
+You need macOS 13 or later. Details for each method are in the [setup guide](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/setup.md). If the server can't see your calendars, read [macOS permissions](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/macos-permissions.md).
 
-The server is also on PyPI as [`applecal-mcp`](https://pypi.org/project/applecal-mcp/), so `uvx` can run it without a clone. This is the easiest setup: the package carries the helper's launcher prebuilt (for Apple silicon and Intel), so nothing is compiled and Xcode isn't needed:
+## What it can do
 
-```bash
-uvx applecal-mcp install-app
-uvx applecal-mcp doctor
-claude mcp add apple-calendar -s user -- uvx applecal-mcp
-```
+- **See your schedule:** daily agenda, search, conflicts, duplicates, and where your time goes.
+- **Find free time** within working hours, with a buffer around other events.
+- **Create, edit and delete events**, including one occurrence or a whole repeating series.
+- **Change many events at once**, all or nothing, with a preview first and undo afterwards.
+- **Import and export `.ics` files**, including ones from Outlook and Teams.
+- **Manage Apple Reminders** (on the Mac).
+- **Answer invitations** (iCloud backend and remote connector).
 
-In Claude Desktop, use `"command": "/opt/homebrew/bin/uvx"` and `"args": ["applecal-mcp"]` (run `which uvx` for your path). To install it into an environment of your own instead, run `pip install applecal-mcp`.
+The full list is in [Tools](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/tools.md).
 
-Up to 0.4.2 the package was called `apple-calendar-eventkit-mcp`. See [Renamed in 0.5.0](#renamed-in-050).
+## Stay in control
 
-### Claude Desktop
+- `--read-only` removes every tool that changes something.
+- `--read-only-calendars`, `--hidden-calendars` and `--only-calendars` limit [which calendars Claude can touch](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/setup.md#choosing-which-calendars-claude-can-touch).
+- `--no-reminders` leaves Reminders out.
 
-Open **Settings → Developer → Edit Config** and add the server (template: [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json)):
+The Claude Desktop extension has the same options on its settings page.
 
-```json
-{
-  "mcpServers": {
-    "apple-calendar": {
-      "command": "/opt/homebrew/bin/uv",
-      "args": ["--directory", "/Users/YOU/Projects/applecal-mcp", "run", "applecal-mcp"]
-    }
-  }
-}
-```
+## Privacy
 
-Use absolute paths. Run `which uv` to find yours. Quit Claude Desktop completely (⌘Q) and reopen it.
-
-### Claude Code
-
-```bash
-claude mcp add apple-calendar -s user -- uv --directory /Users/YOU/Projects/applecal-mcp run applecal-mcp
-```
-
-### Options
-
-```
-applecal-mcp [--read-only] [--no-reminders] [--timezone Europe/Istanbul] [--log-level INFO]
-applecal-mcp --backend memory --demo     # fake data, no Mac needed
-applecal-mcp doctor
-applecal-mcp install-app [--dest PATH] [--from-source]
-applecal-mcp --backend caldav doctor     # iCloud over CalDAV (CALDAV_* env vars)
-applecal-mcp serve-http [--host H] [--port P]   # remote connector, see below
-```
-
-`--read-only` and `--no-reminders` can also be set with `APPLE_CALENDAR_READ_ONLY=1` and `APPLE_CALENDAR_NO_REMINDERS=1`, which is how the Claude Desktop extension passes its settings.
-
-### Choosing which calendars Claude can touch
-
-Three options, each a comma-separated list of calendar ids or titles (`doctor` prints both):
-
-| Option | Environment variable | Effect |
-|---|---|---|
-| `--read-only-calendars` | `APPLE_CALENDAR_READ_ONLY_CALENDARS` | Claude can read these but can't create, change, move or delete anything in them |
-| `--hidden-calendars` | `APPLE_CALENDAR_HIDDEN_CALENDARS` | Claude can't see these at all: not in `list_calendars`, no events, ids act as if they don't exist, and their time counts as free |
-| `--only-calendars` | `APPLE_CALENDAR_ONLY_CALENDARS` | Shows only these; every other calendar is hidden |
-
-Titles are matched case-insensitively and match every calendar with that title, so use the id when two accounts have a calendar with the same name. If a calendar is in both lists, hidden wins. For example, in Claude Desktop's config:
-
-```json
-"args": ["--read-only-calendars", "Work", "--hidden-calendars", "Family,Therapy"]
-```
-
-`doctor` shows each calendar as `[rw]`, `[ro]` or `[hidden]` with your settings applied, and warns about names that match nothing (usually a typo). The checks run in front of the backend, so every tool goes through them.
-
-## macOS permissions (read this if nothing works)
-
-macOS protects calendars with TCC (Transparency, Consent and Control). It asks on behalf of the **responsible app**: normally the GUI app that started the process. Since macOS 14 that app must declare `NSCalendarsFullAccessUsageDescription` in its Info.plist, or the request is **refused without any prompt**. Terminal and Claude don't declare it, so running the server directly fails with *"macOS refused calendar access without showing a prompt"*.
-
-`install-app` fixes this. It builds `~/Applications/Apple Calendar MCP.app`, a tiny ad-hoc-signed bundle with no Dock icon. The bundle declares calendar access and contains a ~70-line C launcher ([`launcher.c`](src/apple_calendar_mcp/macos_helper/launcher.c)). Releases on PyPI ship that launcher prebuilt, compiled from the same commit by the [release workflow](.github/workflows/release.yml) on GitHub's macOS runners; from a git checkout it's compiled locally. Pass `--from-source` to compile it yourself either way. When the bundle is installed, `applecal-mcp` re-runs itself through the launcher. The launcher makes the bundle responsible for its own permissions, so macOS asks for "Apple Calendar MCP" whichever app started the server. Your Claude config doesn't change.
-
-- Choose **Allow Full Access**. "Add Events Only" is not enough to read your events.
-- Reminders have their own permission. macOS asks for it the first time a reminder tool runs (or when `doctor` checks reminders). A helper app installed before reminder support doesn't declare it: run `install-app` again, then `doctor`.
-- To change your answer later: **System Settings → Privacy & Security → Calendars** (or **Reminders**) **→ Apple Calendar MCP**.
-- The helper app can't read files under Desktop, Documents, Downloads or iCloud Drive, so it isn't used when the server runs from a checkout there; `doctor` says so. Move the checkout (for example to `~/src`) or install from PyPI.
-- `doctor` shows whether the helper app is in use. Set `APPLE_CALENDAR_MCP_NO_APP=1` to bypass it.
-- Rebuilding the app (for example after an upgrade) may ask for permission once more.
-- Without a GUI session (SSH, launchd), the prompt can never appear. The server times out after 30 s with a clear error instead of hanging.
-
-## Remote connector (claude.ai web and mobile)
-
-The local server only works where it runs: your Mac. To use your calendar from claude.ai in a browser or the Claude phone app, run your own copy of the **remote connector**. It talks to iCloud over CalDAV, signs Claude in with OAuth, and is added to Claude as a custom connector. The easiest home for it is Cloudflare's free Workers plan: no server, no card, always on. You can also run the Python server yourself, with Docker or on a small VM.
-
-Each person runs their own copy with their own credentials. Nobody else holds your Apple ID details. It sees iCloud calendars only.
-
-Setup, updating, troubleshooting and security notes: **[docs/remote-connector.md](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/remote-connector.md)**.
+The local server only talks to the calendar database on your Mac. It has no analytics and makes no network requests of its own. What a tool returns goes into your Claude conversation. See [what it runs and sends](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/privacy.md).
 
 ## Try it without a Mac
 
@@ -269,59 +74,6 @@ The in-memory backend serves a realistic fake week, which is handy with the [MCP
 npx @modelcontextprotocol/inspector uv run applecal-mcp --backend memory --demo
 ```
 
-## Development
-
-```bash
-uv sync --group dev --extra remote
-uv run pytest --cov=apple_calendar_mcp   # about 400 tests (CalDAV ones run against a local Radicale server)
-uv run ruff check . && uv run ruff format --check .
-uv run mypy src                          # strict
-```
-
-The test suite has six layers:
-
-| Layer | File | What it covers |
-|---|---|---|
-| Unit | `test_timeutil_recurrence.py`, `test_scheduling.py` | ISO parsing, DST-safe recurrence expansion, interval merging and free slots |
-| Service | `test_service.py` | Create, update and delete validation, `this` / `future` / `all` semantics on recurring series, agenda, conflicts and buffered free time; `test_access.py` covers per-calendar read-only and hidden calendars through every tool; `test_changes.py` covers undo and batches, and also runs against CalDAV |
-| Protocol | `test_server.py` | Full lifecycle over a real MCP client session, schemas, annotations, error mapping |
-| Backend | `test_eventkit_mapping.py`, `test_caldav_store.py` | EventKit on a fake PyObjC layer. CalDAV against a real Radicale server, re-running every service scenario plus iCalendar mapping (overrides, EXDATE, all-day, alarms, RRULE) |
-| Remote | `test_remote_auth.py` | The whole OAuth flow (registration, login, PKCE, refresh rotation, revocation, expiry, lockout) and tool calls over streamable HTTP |
-| CLI | `test_cli.py`, `test_macos_app.py`, `test_mcpb.py` | Backend selection, `--read-only` and `--demo`, `doctor` output, building, updating and relaunching through the helper app, and the extension manifest staying in step with the server |
-
-The Cloudflare Worker has its own TypeScript suite (`cd worker && npm test`): the same service scenarios against Radicale, recurrence and DST checks, a CPU budget check (the free plan allows 10 ms of CPU per request), and the OAuth flow and MCP tools inside `workerd`, the real Workers runtime.
-
-CI runs on Ubuntu (Python 3.11–3.13) and macOS. The macOS job also imports the real PyObjC bindings and builds and signs the helper app. A Docker job builds the remote-connector image and checks it starts and requires a token. A Worker job type-checks, lints, tests and builds the Cloudflare Worker.
-
-### Building the extension
-
-`scripts/build-mcpb.sh` packs [`mcpb/`](mcpb/) into `dist/applecal-mcp-<version>.mcpb`. The bundle holds only the manifest, a five-line entry point and the icon; it pins the server's PyPI version, so build it after that version is published. The release workflow does this and attaches the file to the GitHub release.
-
-### Manual check on a Mac
-
-CI cannot click "Allow" in a permission dialog. Before a release, run through this list:
-
-1. `uv run applecal-mcp doctor` shows all your accounts' calendars.
-2. In Claude: "What's on my calendar this week?" The results match Calendar.app.
-3. Create a test event. It appears in Calendar.app within a few seconds and syncs to your phone.
-4. Create a weekly test event. Move one occurrence (`this`), then rename the rest (`future`), and check Calendar.app.
-5. Delete the series (`all`).
-6. `doctor` asks for Reminders access and lists your reminder lists. Ask Claude to add a reminder for tomorrow at 9:00: it appears in Reminders.app with an alert, then complete and delete it.
-7. After the release, install the `.mcpb` from the GitHub release in Claude Desktop, turn on **Read only** in its settings, and ask for this week's events: they appear, and no write tools are offered.
-
-## Renamed in 0.5.0
-
-Up to 0.4.2 the project went by two names: `apple-calendar-mcp` (the repository, the command and the plugin) and `apple-calendar-eventkit-mcp` (the PyPI package). From 0.5.0 on it is `applecal-mcp` everywhere:
-
-- **PyPI.** `apple-calendar-eventkit-mcp` has been removed from PyPI. Replace it with `applecal-mcp` in your config: `uvx applecal-mcp` instead of `uvx apple-calendar-eventkit-mcp`, and `pip install applecal-mcp`.
-- **Command.** `apple-calendar-mcp` still works as a second name for `applecal-mcp`.
-- **Repository.** The old GitHub address redirects to the new one.
-- **Claude Code plugin.** The plugin's name changed with it, so reinstall it once: `/plugin uninstall apple-calendar-mcp`, then install `applecal-mcp` as in [Claude plugin](#claude-plugin).
-- **Claude Desktop extension.** Install the new `.mcpb` file and remove the old *Apple Calendar* extension.
-- **Unchanged:** the helper app `Apple Calendar MCP.app` (renaming it would make macOS ask for calendar access again) and the Cloudflare Worker's address (renaming it would change your connector URL).
-
-A config that still runs `apple-calendar-eventkit-mcp` no longer starts; switch it to `applecal-mcp`. Configs that use the `apple-calendar-mcp` command can wait.
-
 ## Limitations and roadmap
 
 - **No sending invitations.** Attendees can't be added or removed. Answering an invitation you received works on the iCloud (CalDAV) backend only.
@@ -329,10 +81,17 @@ A config that still runs `apple-calendar-eventkit-mcp` no longer starts; switch 
 - **Reminders are macOS only.** Repeating reminders are shown but their rules can't be edited, and subtasks, tags, locations and early alerts aren't covered.
 - **Remote connector is self-hosted.** Each person runs their own copy (a free Cloudflare Worker or a server). A shared, multi-user service listed in Claude's connector directory would need encrypted per-user credential storage and Anthropic's review.
 
-## Changes and security
+## Documentation
 
-What changed in each release is in [CHANGELOG.md](CHANGELOG.md). To report a security problem, see [SECURITY.md](SECURITY.md).
+- [Setup](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/setup.md): every install method, options, and moving from the old package names
+- [Tools](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/tools.md): what each tool does and how it behaves
+- [macOS permissions](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/macos-permissions.md): fixing calendar access
+- [Remote connector](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/remote-connector.md): Claude on the web and phone
+- [Privacy](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/privacy.md): what runs, and what leaves your Mac
+- [How it works](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/docs/architecture.md): architecture and design decisions
+- [Contributing](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/CONTRIBUTING.md): tests, builds and release checks
+- [Changelog](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/CHANGELOG.md) and [security policy](https://github.com/oguz-kagan-gocmez-edu/applecal-mcp/blob/main/SECURITY.md)
 
 ## License
 
-MIT © Oğuz Kağan Göçmez
+MIT © Oğuz Kağan Göçmez. This is an unofficial project and isn't affiliated with Apple.
